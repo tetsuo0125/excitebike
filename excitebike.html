@@ -1,0 +1,1840 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<!-- 多層防御：完全自己完結のためインライン以外の読込・外部送信を全面遮断 -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>EXCITE BIKE - レトロモトクロス</title>
+<style>
+  /* ===== 全体リセット ===== */
+  * {
+    margin: 0; padding: 0; box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none; user-select: none;
+  }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    position: fixed;
+    background: #000;
+    font-family: 'Courier New', monospace;
+    touch-action: none;
+    overscroll-behavior: none;
+  }
+
+  /* ===== ゲーム本体 ===== */
+  #game-wrap { position: fixed; inset: 0; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+  /* ===== オンスクリーンコントローラー =====
+     セーフエリア分内側にオフセット。サイズは clamp() で小〜大画面に追従。 */
+  .controls {
+    position: fixed; inset: 0; z-index: 10; pointer-events: none;
+    --cell: clamp(44px, 12vmin, 78px);
+    --abtn: clamp(54px, 17vmin, 112px);
+  }
+  .btn {
+    position: absolute; pointer-events: auto;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: bold; font-size: 5vmin;
+    background: rgba(255,255,255,0.12);
+    border: 2px solid rgba(255,255,255,0.45);
+    border-radius: 12px;
+    text-shadow: 1px 1px 0 #000;
+    touch-action: none;
+    transition: background 0.05s;
+  }
+  .btn.pressed { background: rgba(255,255,255,0.45); transform: scale(0.94); }
+
+  /* --- 左下：十字キー --- */
+  #dpad {
+    left: calc(3vmin + env(safe-area-inset-left));
+    bottom: calc(3vmin + env(safe-area-inset-bottom));
+    width: calc(var(--cell) * 3); height: calc(var(--cell) * 3);
+  }
+  .dbtn { width: var(--cell); height: var(--cell); font-size: calc(var(--cell) * 0.5); }
+  #up    { left: var(--cell);            bottom: calc(var(--cell) * 2); }
+  #down  { left: var(--cell);            bottom: 0; }
+  #left  { left: 0;                      bottom: var(--cell); }
+  #right { left: calc(var(--cell) * 2);  bottom: var(--cell); }
+  /* 用途ヒント（小さく） */
+  .dhint { position: absolute; font-size: calc(var(--cell) * 0.2); color: rgba(255,255,255,0.55); pointer-events: none; white-space: nowrap; }
+
+  /* --- 右下：A/Bボタン --- */
+  #ab {
+    right: calc(3vmin + env(safe-area-inset-right));
+    bottom: calc(3vmin + env(safe-area-inset-bottom));
+    width: calc(var(--abtn) * 2.15); height: calc(var(--abtn) * 1.5);
+  }
+  .abtn { width: var(--abtn); height: var(--abtn); border-radius: 50%; font-size: calc(var(--abtn) * 0.42); }
+  #btnB { right: calc(var(--abtn) * 1.15); bottom: 0; background: rgba(255,80,60,0.20); border-color: rgba(255,120,100,0.55); }
+  #btnB.pressed { background: rgba(255,80,60,0.55); }
+  #btnA { right: 0; bottom: calc(var(--abtn) * 0.45); background: rgba(90,200,90,0.20); border-color: rgba(120,230,120,0.55); }
+  #btnA.pressed { background: rgba(90,200,90,0.55); }
+  .blabel { position: absolute; font-size: calc(var(--abtn) * 0.18); color: rgba(255,255,255,0.7); }
+  #lblA { right: calc(var(--abtn) * 0.3); bottom: calc(var(--abtn) * 1.55); }
+  #lblB { right: calc(var(--abtn) * 1.4); bottom: calc(var(--abtn) * 1.1); }
+
+  /* ===== オーバーレイ共通 ===== */
+  .overlay {
+    position: fixed; inset: 0; z-index: 90;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: #1a1a2e; color: #fff; text-align: center; padding: 5vmin;
+  }
+  .overlay h1 { font-size: 9vmin; color: #ffd030; text-shadow: 3px 3px 0 #e83828; letter-spacing: 2px; }
+  .overlay .sub { margin-top: 1.5vh; font-size: 3.6vmin; color: #5c94fc; }
+  .menu { margin-top: 4vh; display: flex; flex-direction: column; gap: 2.2vh; width: min(80vw, 460px); }
+  .opt {
+    pointer-events: auto; cursor: pointer;
+    border: 3px solid rgba(255,255,255,0.5); border-radius: 12px;
+    padding: 2.2vh 3vw; font-size: 4.4vmin; font-weight: bold; color: #fff;
+    background: rgba(255,255,255,0.08);
+  }
+  .opt:active { background: rgba(255,255,255,0.3); transform: scale(0.98); }
+  .opt small { display: block; font-size: 2.6vmin; color: rgba(255,255,255,0.7); font-weight: normal; margin-top: 0.6vh; }
+  .hint { margin-top: 3.5vh; font-size: 2.7vmin; color: rgba(255,255,255,0.6); line-height: 1.8; }
+  #result .big { font-size: 12vmin; margin-bottom: 1vh; }
+  #result .win { color: #40ff60; text-shadow: 2px 2px 0 #084; }
+  #result .lose { color: #ff5050; text-shadow: 2px 2px 0 #800; }
+
+  /* ===== サウンドトグル ===== */
+  #muteBtn {
+    position: fixed; z-index: 60;
+    top: calc(6px + env(safe-area-inset-top));
+    right: calc(8px + env(safe-area-inset-right));
+    width: 38px; height: 38px; border-radius: 8px;
+    border: 2px solid rgba(255,255,255,0.45);
+    background: rgba(0,0,0,0.35); color: #fff; font-size: 18px;
+    cursor: pointer; padding: 0; line-height: 1;
+  }
+  #muteBtn:active { background: rgba(255,255,255,0.3); }
+
+  /* ===== 縦画面の警告 ===== */
+  #rotate {
+    position: fixed; inset: 0; z-index: 100; display: none;
+    background: #1a1a2e; color: #fff;
+    flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 8vw;
+  }
+  #rotate .icon { font-size: 18vw; animation: spin 2s ease-in-out infinite; }
+  #rotate p { margin-top: 4vh; font-size: 5vw; line-height: 1.6; }
+  @keyframes spin { 0%,100%{transform:rotate(0)} 50%{transform:rotate(90deg)} }
+
+  /* 縦画面のときはゲームを隠して警告を出す */
+  @media (orientation: portrait) {
+    #game-wrap, .controls, .overlay, #muteBtn { display: none !important; }
+    #rotate { display: flex !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="game-wrap">
+  <canvas id="cv"></canvas>
+</div>
+
+<!-- コントローラー（装飾要素のためSR読み上げ対象外） -->
+<div class="controls" aria-hidden="true">
+  <div id="dpad">
+    <div class="btn dbtn" id="up"   data-key="up">▲</div>
+    <div class="btn dbtn" id="down" data-key="down">▼</div>
+    <div class="btn dbtn" id="left" data-key="left">◀</div>
+    <div class="btn dbtn" id="right" data-key="right">▶</div>
+  </div>
+  <div id="ab">
+    <span class="blabel" id="lblB">TURBO</span>
+    <span class="blabel" id="lblA">ACCEL</span>
+    <div class="btn abtn" id="btnB" data-key="b">B</div>
+    <div class="btn abtn" id="btnA" data-key="a">A</div>
+  </div>
+</div>
+
+<!-- サウンドON/OFFトグル -->
+<button id="muteBtn" aria-label="サウンド切り替え">🔊</button>
+
+<!-- 縦画面警告 -->
+<div id="rotate">
+  <div class="icon">📱</div>
+  <p>端末を横向きにしてください</p>
+</div>
+
+<!-- タイトル / リザルト（表彰式）は Canvas に描画 -->
+
+<script>
+"use strict";
+
+/* =========================================================================
+   調整用 定数（CONFIG）
+   ========================================================================= */
+const CONFIG = {
+  // --- 速度・物理 ---
+  MAX_SPEED_A:      6.0,   // A（通常アクセル）最高速度
+  MAX_SPEED_B:     10.0,   // B（ターボ）最高速度
+  ACCEL:            0.10,  // 加速量/フレーム
+  ENGINE_BRAKE:    0.16,   // Aを離した時のブレーキ減速量/フレーム
+  COAST:            0.05,  // クラッシュ等での自然減速
+  MUD_SLOWDOWN:     3.2,   // ぬかるみで落とされる速度上限
+  GRAVITY:          0.55,  // 空中の重力
+  JUMP_SMALL:      -9.5,   // 小ジャンプ台 初速
+  JUMP_LARGE:     -13.5,   // 大ジャンプ台 初速
+  JUMP_SUPER:     -17.0,   // スーパージャンプ台(H) 初速
+
+  // --- 温度（オーバーヒート）---
+  TEMP_MAX:       100,     // 温度ゲージ最大
+  TEMP_UP:          0.85,  // ターボ中の発熱/フレーム
+  TEMP_DOWN:        0.30,  // 通常時の自然冷却/フレーム
+  COOL_ZONE_RATE:   1.6,   // クールゾーン(≫)通過中の冷却/フレーム
+  MUD_HEAT:         4.0,   // ぬかるみ進入1回の発熱
+  OVERHEAT_TIME:  150,     // オーバーヒート停止フレーム
+  RECOVER_PER_TAP:  8,     // 異常時にA連打1回で短縮されるフレーム
+
+  // --- レーン ---
+  LANE_COUNT:       4,
+  LANE_MOVE_FRAMES: 8,
+
+  // --- 空中姿勢・着地 ---
+  PITCH_SPEED:      0.05,  // フロント上げ下げ速さ(rad/frame)
+  PITCH_MAX:        1.2,   // 角度限界(rad)
+  LAND_TOLERANCE:   0.45,  // 着地許容角度差(rad)
+  WHEELIE_NEEDED:   0.30,  // 小障害をウイリーで越えるのに必要なフロント上げ角(rad)
+  CRASH_TIME:     110,     // 転倒の基本停止フレーム
+
+  // --- レース ---
+  LAP_LEN:       7200,     // 1周の距離(px相当)
+  TOTAL_LAPS:       2,     // 周回数
+  TARGET_PER_LAP:1500,     // 3RD(入賞)タイム算出用：1周あたり目標フレーム
+  PLAYER_X:       220,     // バイクの画面固定X
+
+  // --- 対抗モトクロッサー ---
+  RIVAL_COUNT:      4,
+  RIVAL_SPEED_MIN:  4.2,
+  RIVAL_SPEED_MAX:  5.6,
+  RIVAL_KNOCK_TIME:120,    // 引っかけられた対抗の転倒時間
+};
+
+/* ===== ファミコン風カラーパレット ===== */
+const COL = {
+  sky:    "#5c94fc",
+  grass:  "#58b818",     // インフィールドの芝（本家の緑）
+  grassDark:"#3f9410",
+  hazard: "#d83018",     // トラック縁取りの赤いハザード帯
+  banner: "#7858d0",     // バナー（紫）
+  crowd1: "#f0f0f0",
+  crowd2: "#d0a080",
+  crowd3: "#a0c0f0",
+  bushDark:"#2e7d12",    // 茂み（濃緑）
+  bushLite:"#6cd028",    // 茂み（明緑）
+  meterBody:"#3a64d8",   // TEMPメーター筐体（青）
+  meterKnob:"#c8c8c8",
+  hill:   "#3aa83a",
+  ground: "#a05a28",
+  lane:   "#c08040",
+  laneAlt:"#8a4f20",
+  laneLine:"#e0a868",
+  fence:  "#e8e8e8",
+  mud:    "#402812",
+  ramp:   "#f8d038",
+  rampEdge:"#b07800",
+  rampTop: "#bb803c",    // ジャンプ台 明るい斜面（茶）
+  rampFace:"#6e421a",    // ジャンプ台 陰の斜面（濃茶）
+  rampLine:"#4a2c10",    // ジャンプ台 等高線
+  cool:   "#2040a0",     // クールゾーン地帯
+  coolArrow:"#ffffff",
+  bikeBody:"#e83828",
+  rider:  "#f0c090",
+  helmet: "#3050d0",
+  wheel:  "#181818",
+  hub:    "#999",
+  rivalGreen:"#28c828",  // 敵車（緑）
+  rivalBlue: "#3a64ec",  // 敵車（青）
+  rivalHelmet:"#103040",
+  white:  "#fff",
+  black:  "#000",
+  tempLow:"#40c040",
+  tempMid:"#f0d030",
+  tempHigh:"#e02020",
+};
+
+/* ===== Canvas セットアップ ===== */
+const canvas = document.getElementById("cv");
+const ctx = canvas.getContext("2d");
+const VW = 800, VH = 450;
+let scale = 1, offX = 0, offY = 0;
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  canvas.width  = Math.round(w * DPR);
+  canvas.height = Math.round(h * DPR);
+  canvas.style.width  = w + "px";
+  canvas.style.height = h + "px";
+  const s = Math.min(w / VW, h / VH);
+  scale = s * DPR;
+  offX = (w * DPR - VW * scale) / 2;
+  offY = (h * DPR - VH * scale) / 2;
+  cacheButtonRects();
+}
+window.addEventListener("resize", resize);
+window.addEventListener("orientationchange", () => setTimeout(resize, 200));
+
+/* =========================================================================
+   入力管理（Pointer Events によるマルチタッチ対応）
+   ========================================================================= */
+const keys = { up:false, down:false, left:false, right:false, a:false, b:false };
+let prevA = false, aTapped = false; // A連打検出用
+
+const buttons = Array.from(document.querySelectorAll(".btn"));
+const pointerOn = new Map();
+
+let btnRects = [];
+function cacheButtonRects() { btnRects = buttons.map((el) => el.getBoundingClientRect()); }
+
+function hitTest(x, y) {
+  for (let i = 0; i < buttons.length; i++) {
+    const r = btnRects[i];
+    if (!r || r.width === 0) continue;   // 非表示(0矩形)は無視
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return buttons[i];
+  }
+  return null;
+}
+function recomputeKeys() {
+  for (const el of buttons) {
+    let down = false;
+    for (const v of pointerOn.values()) { if (v === el) { down = true; break; } }
+    keys[el.dataset.key] = down;
+    el.classList.toggle("pressed", down);
+  }
+}
+function clearAllPointers() {
+  if (pointerOn.size === 0) return;
+  pointerOn.clear();
+  recomputeKeys();
+}
+window.addEventListener("blur", clearAllPointers);
+document.addEventListener("visibilitychange", () => { if (document.hidden) clearAllPointers(); });
+
+window.addEventListener("pointerdown", (e) => {
+  const el = hitTest(e.clientX, e.clientY);
+  if (!el) return;
+  e.preventDefault();
+  pointerOn.set(e.pointerId, el);
+  recomputeKeys();
+}, { passive: false });
+window.addEventListener("pointermove", (e) => {
+  if (!pointerOn.has(e.pointerId)) return;
+  e.preventDefault();
+  const next = hitTest(e.clientX, e.clientY);
+  if (pointerOn.get(e.pointerId) === next) return; // 対象ボタンが変わった時だけ更新
+  pointerOn.set(e.pointerId, next);
+  recomputeKeys();
+}, { passive: false });
+function endPointer(e) {
+  if (!pointerOn.has(e.pointerId)) return;
+  pointerOn.delete(e.pointerId);
+  recomputeKeys();
+}
+window.addEventListener("pointerup", endPointer);
+window.addEventListener("pointercancel", endPointer);
+
+// PCキーボード（デバッグ）
+const KEYMAP = { ArrowUp:"up", ArrowDown:"down", ArrowLeft:"left", ArrowRight:"right",
+                 KeyZ:"a", KeyX:"b", Space:"a", ShiftLeft:"b" };
+window.addEventListener("keydown", (e) => { const k = KEYMAP[e.code]; if (k){ keys[k]=true; e.preventDefault(); } });
+window.addEventListener("keyup",   (e) => { const k = KEYMAP[e.code]; if (k){ keys[k]=false; e.preventDefault(); } });
+
+resize(); // buttons 定義後に初回レイアウト
+
+/* =========================================================================
+   サウンド（Web Audio APIでチップチューンを合成。外部ファイル不使用）
+   ========================================================================= */
+const SND = { ctx:null, master:null, on:true, pattern:null, step:0, nextTime:0, timer:null, engine:null, noiseBuf:null };
+
+function ensureAudio() {
+  if (!SND.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    SND.ctx = new AC();
+    SND.master = SND.ctx.createGain();
+    SND.master.gain.value = SND.on ? 0.16 : 0;
+    SND.master.connect(SND.ctx.destination);
+    // ノイズ（ドラム）用バッファは1秒分を一度だけ生成して使い回す（GC圧の軽減）
+    const len = SND.ctx.sampleRate;
+    SND.noiseBuf = SND.ctx.createBuffer(1, len, SND.ctx.sampleRate);
+    const d = SND.noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (SND.ctx.state === "suspended") SND.ctx.resume().catch(() => {});
+}
+function midi(n) { return 440 * Math.pow(2, (n - 69) / 12); } // MIDIノート→周波数
+
+// 単音（矩形波等＋エンベロープ）
+function tone(freq, t, dur, type, vol) {
+  if (!SND.ctx || !SND.on || !freq) return;
+  const o = SND.ctx.createOscillator(), g = SND.ctx.createGain();
+  o.type = type || "square"; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol || 0.5, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(SND.master);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+// ノイズ（ドラム）。共有バッファをループ再生し、長さは stop で制御（毎回生成しない）。
+function noiseHit(t, dur, vol) {
+  if (!SND.ctx || !SND.on || !SND.noiseBuf) return;
+  const s = SND.ctx.createBufferSource(); s.buffer = SND.noiseBuf; s.loop = true;
+  const g = SND.ctx.createGain();
+  g.gain.setValueAtTime(vol || 0.3, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(g); g.connect(SND.master); s.start(t); s.stop(t + dur);
+}
+
+// BGMパターン（32ステップ）。lead=メロディ, bass=ベース, drum=k:キック/h:ハイハット
+const BGM = {
+  // レース：軽快に駆けるドライブ感（Cメジャー）
+  race: {
+    stepDur: 0.118,
+    lead: [72,72,76,72, 79,0,76,0, 77,77,74,77, 72,0,0,0,
+           72,72,76,72, 79,0,84,0, 83,79,76,72, 74,0,0,0],
+    bass: [48,55,48,55, 53,60,53,60, 50,57,50,57, 55,55,43,43,
+           48,55,48,55, 53,60,53,60, 55,55,55,55, 48,48,48,48],
+    drum: ["k",0,"h","h", "k",0,"h",0, "k",0,"h","h", "k",0,"h","h",
+           "k",0,"h","h", "k",0,"h",0, "k",0,"h","h", "k","h","k","h"],
+  },
+  // タイトル：明るいファンファーレ調
+  title: {
+    stepDur: 0.16,
+    lead: [72,0,76,0, 79,0,76,79, 84,0,0,79, 76,0,0,0,
+           77,0,81,0, 84,0,81,84, 88,0,0,84, 81,0,79,0],
+    bass: [48,0,48,55, 48,0,48,55, 53,0,53,60, 48,0,48,55,
+           50,0,50,57, 53,0,53,60, 48,0,48,55, 48,0,0,0],
+    drum: [0,0,"h",0, 0,0,"h",0, 0,0,"h",0, 0,0,"h",0,
+           0,0,"h",0, 0,0,"h",0, 0,0,"h",0, "h",0,"h",0],
+  },
+  // 表彰式：勝利ファンファーレ（ループ）
+  result: {
+    stepDur: 0.14,
+    lead: [72,76,79,84, 84,0,84,0, 83,79,76,79, 76,0,0,0,
+           74,77,81,86, 86,0,86,0, 84,79,76,79, 72,0,0,0],
+    bass: [48,0,55,0, 48,0,55,0, 53,0,60,0, 48,0,55,0,
+           50,0,57,0, 53,0,60,0, 48,0,55,0, 48,0,48,0],
+    drum: ["k",0,"h",0, "k",0,"h",0, "k",0,"h",0, "k",0,"h","h",
+           "k",0,"h",0, "k",0,"h",0, "k",0,"h",0, "k","h","k","h"],
+  },
+};
+
+function bgmStep(i, t) {
+  const p = SND.pattern; if (!p) return;
+  if (p.lead[i]) tone(midi(p.lead[i]),      t, p.stepDur * 0.9, "square",   0.30);
+  if (p.bass[i]) tone(midi(p.bass[i] - 12), t, p.stepDur * 1.1, "triangle", 0.50);
+  const d = p.drum[i];
+  if (d === "k") noiseHit(t, 0.06, 0.5);
+  else if (d === "h") noiseHit(t, 0.03, 0.16);
+}
+function bgmSchedule() {
+  if (!SND.ctx || !SND.pattern) return;
+  // タブ復帰等で nextTime が過去になっていたら現在へ寄せ、過去ステップのまとめ鳴りを防ぐ
+  if (SND.nextTime < SND.ctx.currentTime) SND.nextTime = SND.ctx.currentTime + 0.05;
+  while (SND.nextTime < SND.ctx.currentTime + 0.15) {
+    bgmStep(SND.step, SND.nextTime);
+    SND.nextTime += SND.pattern.stepDur;
+    SND.step = (SND.step + 1) % SND.pattern.lead.length;
+  }
+}
+function setBGM(name) {
+  ensureAudio();
+  if (!SND.ctx) return;
+  SND.pattern = BGM[name]; SND.step = 0; SND.nextTime = SND.ctx.currentTime + 0.06;
+  if (!SND.timer) SND.timer = setInterval(bgmSchedule, 25);
+}
+function stopBGM() {
+  SND.pattern = null;
+  if (SND.timer) { clearInterval(SND.timer); SND.timer = null; } // 常駐タイマーを停止
+}
+
+// ===== エンジン音（走行中の連続音。速度でピッチ、ターボで吹かす）=====
+function engineStart() {
+  if (!SND.ctx || SND.engine) return;
+  const osc = SND.ctx.createOscillator();
+  const lp  = SND.ctx.createBiquadFilter();
+  const g   = SND.ctx.createGain();
+  osc.type = "sawtooth"; osc.frequency.value = 55;
+  lp.type = "lowpass"; lp.frequency.value = 800;
+  g.gain.value = 0.0001;
+  osc.connect(lp); lp.connect(g); g.connect(SND.master);
+  osc.start();
+  SND.engine = { osc, lp, g };
+}
+function engineStop() {
+  if (!SND.engine) return;
+  const e = SND.engine; SND.engine = null;
+  try {
+    const t = SND.ctx.currentTime;             // 短いフェードでプチノイズを防ぐ
+    e.g.gain.cancelScheduledValues(t);
+    e.g.gain.setTargetAtTime(0.0001, t, 0.02);
+    e.osc.stop(t + 0.1);
+  } catch (_) { try { e.osc.stop(); } catch (_2) {} }
+}
+function engineUpdate() {
+  if (!SND.ctx || !SND.engine) return;
+  const t = SND.ctx.currentTime;
+  let f = 50 + player.speed * 9;     // 速度でエンジン回転（ピッチ）
+  let vol = 0.07;
+  if (!SND.on) { vol = 0; }
+  else if (player.overheat > 0 || player.crash > 0) { f = 42; vol = 0.02; } // 失速
+  else if (keys.b) { f += 34; vol = 0.13; }   // ターボ＝吹かす（高音・大音量）
+  else if (keys.a) { vol = 0.085; }
+  else { vol = 0.05; }                          // アクセルオフ＝アイドリング
+  SND.engine.osc.frequency.setTargetAtTime(f, t, 0.04);
+  SND.engine.lp.frequency.setTargetAtTime(keys.b ? 1600 : 900, t, 0.05);
+  SND.engine.g.gain.setTargetAtTime(vol, t, 0.04);
+}
+
+// 効果音
+function sfxSelect()   { ensureAudio(); if (!SND.ctx) return; const t = SND.ctx.currentTime; tone(midi(84), t, 0.07, "square", 0.4); tone(midi(91), t + 0.06, 0.1, "square", 0.4); }
+function sfxJump()     { if (!SND.ctx) return; const t = SND.ctx.currentTime; tone(midi(72), t, 0.08, "square", 0.4); tone(midi(81), t + 0.05, 0.12, "square", 0.4); }
+function sfxCrash()    { if (!SND.ctx) return; const t = SND.ctx.currentTime; noiseHit(t, 0.28, 0.5); tone(midi(46), t, 0.3, "sawtooth", 0.4); }
+function sfxOverheat() { if (!SND.ctx) return; const t = SND.ctx.currentTime; for (let i = 0; i < 3; i++) tone(midi(83), t + i * 0.13, 0.07, "square", 0.35); }
+function sfxLand()     { if (!SND.ctx) return; const t = SND.ctx.currentTime; tone(midi(67), t, 0.06, "square", 0.3); }
+function jingleWin()   { ensureAudio(); if (!SND.ctx) return; const t = SND.ctx.currentTime; [72,76,79,84].forEach((n,i) => tone(midi(n), t + i*0.13, 0.2, "square", 0.42)); }
+function jingleLose()  { ensureAudio(); if (!SND.ctx) return; const t = SND.ctx.currentTime; [72,68,64,60].forEach((n,i) => tone(midi(n), t + i*0.16, 0.22, "square", 0.35)); }
+
+/* =========================================================================
+   レーン幾何（擬似3D：奥が小さく上、手前が大きく下）
+   ========================================================================= */
+function laneGroundY(lane) {
+  const top = VH * 0.42, bottom = VH * 0.80;
+  return top + (bottom - top) * (lane / (CONFIG.LANE_COUNT - 1));
+}
+function laneScale(lane) { return 0.72 + 0.30 * (lane / (CONFIG.LANE_COUNT - 1)); }
+
+/* =========================================================================
+   ゲーム状態
+   ========================================================================= */
+let gameState = "title";   // title / playing / result
+let rivalsEnabled = false;
+
+const player = {
+  lane: 2, laneVisual: 2, laneFrom: 2, laneAnim: 0,
+  pos: 0,                  // コース上の進行距離（=スクロール量）
+  speed: 0,
+  airborne: false, vy: 0, height: 0, angle: 0,
+  overheat: 0, crash: 0, wheelSpin: 0,
+};
+
+let temp = 0;
+let obstacles = [];        // {c(コース座標), type, lane, ...}
+let rivals = [];
+let raceTime = 0;          // 経過フレーム
+let lap = 1;
+let targetTime = 0;        // 3RD（入賞）タイム（フレーム）
+let lapFlash = 0;          // ラップ通過表示
+let bestTime = Infinity;   // BESTタイム（本家準拠：起動中のみ保持）
+
+/* ===== コース定義 =====
+   activeTrack で「既定コース」と「DESIGNモードの自作コース」を差し替え可能。
+   pattern: 1周分の配置（off=lap内オフセット, type, lane）／lapLen=1周長／laps=周回数 */
+const TRACK_PATTERN = [
+  { off: 1000, type: "cool",     lane: -1 }, // -1 = 全レーン
+  { off: 1500, type: "rampS",    lane: 1 },
+  { off: 1900, type: "mud",      lane: 3 },
+  { off: 2400, type: "rampL",    lane: 2 },
+  { off: 2900, type: "bump",     lane: 0 },
+  { off: 3300, type: "cool",     lane: -1 },
+  { off: 3800, type: "rampS",    lane: 3 },
+  { off: 4200, type: "mud",      lane: 1 },
+  { off: 4700, type: "rampSuper",lane: 2 },
+  { off: 5300, type: "bump",     lane: 3 },
+  { off: 5700, type: "rampL",    lane: 0 },
+  { off: 6200, type: "cool",     lane: -1 },
+  { off: 6700, type: "rampS",    lane: 1 },
+];
+function defaultTrack() {
+  return { pattern: TRACK_PATTERN, lapLen: CONFIG.LAP_LEN, laps: CONFIG.TOTAL_LAPS };
+}
+let activeTrack = defaultTrack();
+const FINISH_POS = () => activeTrack.lapLen * activeTrack.laps;
+
+function buildCourse() {
+  obstacles = [];
+  for (let L = 0; L < activeTrack.laps; L++) {
+    for (const p of activeTrack.pattern) {
+      const c = L * activeTrack.lapLen + p.off;
+      obstacles.push({ c, type: p.type, lane: p.lane, hit: false });
+    }
+  }
+}
+
+function spawnRivals() {
+  rivals = [];
+  if (!rivalsEnabled) return;
+  for (let i = 0; i < CONFIG.RIVAL_COUNT; i++) {
+    rivals.push({
+      c: 600 + i * 420 + Math.random() * 200,       // 前方に散らす
+      lane: i % CONFIG.LANE_COUNT,
+      speed: rand(CONFIG.RIVAL_SPEED_MIN, CONFIG.RIVAL_SPEED_MAX),
+      down: 0,                                       // 転倒タイマー
+      wheelSpin: 0,
+      color: (i % 2 === 0) ? COL.rivalGreen : COL.rivalBlue, // 敵車は緑/青
+    });
+  }
+}
+
+function startRace(selection) {
+  rivalsEnabled = (selection === "B");
+  player.lane = player.laneVisual = player.laneFrom = 2;
+  player.laneAnim = 0; player.pos = 0; player.speed = 0;
+  player.airborne = false; player.vy = 0; player.height = 0; player.angle = 0;
+  player.overheat = 0; player.crash = 0; player.wheelSpin = 0;
+  temp = 0; raceTime = 0; lap = 1; lapFlash = 0;
+  // 入賞(3RD)タイムはコース距離に比例（自作コースでも妥当な目標になる）
+  targetTime = (CONFIG.TARGET_PER_LAP / CONFIG.LAP_LEN) * activeTrack.lapLen * activeTrack.laps;
+  buildCourse();
+  spawnRivals();
+  setControls(true);     // プレイ中はコントローラー表示
+  setBGM("race");        // レースBGM開始
+  engineStart();         // エンジン音開始
+  gameState = "playing";
+}
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+
+/* =========================================================================
+   更新処理
+   ========================================================================= */
+function update() {
+  if (gameState === "title")  { updateTitle();  return; }
+  if (gameState === "design") { updateDesign(); return; }
+  if (gameState === "result") { updateResult(); return; }
+  if (gameState !== "playing") return;
+
+  // Aの立ち上がり検出（連打復帰用）
+  aTapped = (keys.a && !prevA);
+  prevA = keys.a;
+
+  raceTime++;
+  if (lapFlash > 0) lapFlash--;
+
+  const disabled = player.overheat > 0 || player.crash > 0;
+
+  // --- 異常状態 ---
+  if (player.overheat > 0) {
+    player.overheat--;
+    player.speed *= 0.9;
+    temp -= CONFIG.TEMP_DOWN * 1.5;
+    if (aTapped) player.overheat = Math.max(0, player.overheat - CONFIG.RECOVER_PER_TAP);
+    if (player.overheat === 0) temp = Math.min(temp, CONFIG.TEMP_MAX * 0.4);
+  }
+  if (player.crash > 0) {
+    player.crash--;
+    player.speed *= 0.85;
+    if (aTapped) player.crash = Math.max(0, player.crash - CONFIG.RECOVER_PER_TAP);
+  }
+
+  // --- アクセル＆ブレーキ / ターボ ---
+  if (!disabled) {
+    if (keys.b) {
+      player.speed += CONFIG.ACCEL;
+      if (player.speed > CONFIG.MAX_SPEED_B) player.speed = CONFIG.MAX_SPEED_B;
+      temp += CONFIG.TEMP_UP;
+    } else if (keys.a) {
+      player.speed += CONFIG.ACCEL;
+      if (player.speed > CONFIG.MAX_SPEED_A) player.speed = CONFIG.MAX_SPEED_A;
+      temp -= CONFIG.TEMP_DOWN;
+    } else {
+      // Aを離す＝ブレーキ（本家準拠）
+      player.speed -= CONFIG.ENGINE_BRAKE;
+      temp -= CONFIG.TEMP_DOWN;
+    }
+  } else {
+    player.speed -= CONFIG.COAST;
+  }
+  if (player.speed < 0) player.speed = 0;
+
+  // --- 温度クランプ＆オーバーヒート ---
+  if (temp < 0) temp = 0;
+  if (temp >= CONFIG.TEMP_MAX) {
+    temp = CONFIG.TEMP_MAX;
+    if (player.overheat <= 0) { player.overheat = CONFIG.OVERHEAT_TIME; sfxOverheat(); }
+  }
+
+  // --- 進行 ---
+  player.pos += player.speed;
+  if (player.speed > 0.2) player.wheelSpin += player.speed * 0.25;
+
+  // --- ラップ＆ゴール判定 ---
+  const newLap = Math.min(activeTrack.laps, Math.floor(player.pos / activeTrack.lapLen) + 1);
+  if (newLap > lap) { lap = newLap; lapFlash = 90; }
+  if (player.pos >= FINISH_POS()) { finishRace(); return; }
+
+  // --- レーン移動（地上のみ）---
+  if (!disabled && !player.airborne && player.laneAnim <= 0) {
+    if (keys.up && player.lane > 0) startLaneMove(player.lane - 1);
+    else if (keys.down && player.lane < CONFIG.LANE_COUNT - 1) startLaneMove(player.lane + 1);
+  }
+  if (player.laneAnim > 0) {
+    const t = 1 - player.laneAnim / CONFIG.LANE_MOVE_FRAMES;
+    player.laneVisual = player.laneFrom + (player.lane - player.laneFrom) * t;
+    player.laneAnim--;
+  } else {
+    player.laneVisual = player.lane;
+  }
+
+  // --- 空中：姿勢制御＆重力 ---
+  if (player.airborne) {
+    if (keys.left)  player.angle += CONFIG.PITCH_SPEED;   // フロント上げ＝高く
+    if (keys.right) player.angle -= CONFIG.PITCH_SPEED;   // フロント下げ＝遠く
+    player.angle = Math.max(-CONFIG.PITCH_MAX, Math.min(CONFIG.PITCH_MAX, player.angle));
+    player.vy += CONFIG.GRAVITY;
+    player.height -= player.vy;
+    if (player.height <= 0) {
+      player.height = 0; player.airborne = false; player.vy = 0;
+      handleLanding();
+    }
+  } else {
+    // 地上：ウイリー（◀でフロント上げ）。離すと水平へ戻る。
+    if (!disabled && keys.left) {
+      player.angle = Math.min(CONFIG.PITCH_MAX, player.angle + CONFIG.PITCH_SPEED);
+    } else {
+      player.angle *= 0.7;
+      if (Math.abs(player.angle) < 0.01) player.angle = 0;
+    }
+    checkObstacles();
+  }
+
+  if (rivalsEnabled) updateRivals();
+  engineUpdate();   // 速度/ターボに応じてエンジン音を更新
+}
+
+function startLaneMove(toLane) {
+  player.laneFrom = player.lane;
+  player.lane = toLane;
+  player.laneAnim = CONFIG.LANE_MOVE_FRAMES;
+}
+
+// 着地判定：地面角度(0)とバイク角度の差
+function handleLanding() {
+  const diff = Math.abs(player.angle);
+  if (diff <= CONFIG.LAND_TOLERANCE) {
+    player.speed = Math.min(player.speed * 1.05 + 0.3, CONFIG.MAX_SPEED_B); // スムーズ＝加速維持
+    sfxLand();
+  } else {
+    player.crash = CONFIG.CRASH_TIME + Math.floor(player.speed * 6); // 速いほど長く転がる
+    player.speed = 0;
+    sfxCrash();
+  }
+  player.angle = 0;
+}
+
+// 地上での障害物当たり
+function checkObstacles() {
+  const P = player.pos;
+  for (const o of obstacles) {
+    const within = (o.lane === -1 || o.lane === player.lane);
+    if (!within) continue;
+    const w = obstacleWidth(o.type);
+    const over = (P > o.c && P < o.c + w);
+
+    if (o.type === "cool") {
+      if (over) { temp -= CONFIG.COOL_ZONE_RATE; if (temp < 0) temp = 0; }
+      continue;
+    }
+    if (!over) continue;
+
+    if (o.type === "rampS" || o.type === "rampL" || o.type === "rampSuper") {
+      if (!o.hit) {                      // 1回のみ発火（低速踏切での貼り付き連続ジャンプ防止）
+        player.airborne = true;
+        player.vy = o.type === "rampSuper" ? CONFIG.JUMP_SUPER
+                  : o.type === "rampL"     ? CONFIG.JUMP_LARGE : CONFIG.JUMP_SMALL;
+        player.height = 0.01;
+        player.angle = 0.22; // 踏切で自然にフロントが上がる
+        o.hit = true;
+        sfxJump();
+      }
+    } else if (o.type === "mud") {
+      if (player.speed > CONFIG.MUD_SLOWDOWN) player.speed = CONFIG.MUD_SLOWDOWN;
+      if (!o.hit) { temp += CONFIG.MUD_HEAT; o.hit = true; }
+    } else if (o.type === "bump") {
+      // 小障害：ウイリー（フロント上げ）で通過、なければ転倒
+      if (player.angle < CONFIG.WHEELIE_NEEDED && !o.hit) {
+        player.crash = CONFIG.CRASH_TIME;
+        player.speed = 0;
+        o.hit = true;
+        sfxCrash();
+      }
+    }
+  }
+}
+
+function obstacleWidth(type) {
+  switch (type) {
+    case "rampSuper": return 110;
+    case "rampL":     return 90;
+    case "rampS":     return 60;
+    case "mud":       return 120;
+    case "cool":      return 220;
+    case "bump":      return 40;
+    default:          return 60;
+  }
+}
+
+/* ===== 対抗モトクロッサー ===== */
+function updateRivals() {
+  const P = player.pos;
+  const finish = FINISH_POS();
+  for (const r of rivals) {
+    if (r.down > 0) { r.down--; continue; }
+    if (r.fin != null) continue;        // 既にゴールした対抗は停止
+    r.c += r.speed;
+    if (r.c >= finish) { r.c = finish; r.fin = raceTime; } // ゴール到達時刻を記録
+    r.wheelSpin += r.speed * 0.25;
+    // 引っかけ判定：同レーンで、プレイヤーが背後から追いつき後輪で当てる
+    if (r.lane === player.lane && !player.airborne) {
+      const gap = r.c - P;            // ＋＝対抗が前方
+      if (gap < 26 && gap > -10 && player.speed > r.speed) {
+        r.down = CONFIG.RIVAL_KNOCK_TIME; // 対抗を転倒させて追い抜く
+        r.speed = 0;
+        player.speed *= 0.9;          // 自分は軽く減速
+      }
+    }
+    // 復帰後は再加速
+    if (r.down === 0 && r.speed < CONFIG.RIVAL_SPEED_MIN) r.speed = CONFIG.RIVAL_SPEED_MIN;
+  }
+}
+
+// リザルト（表彰式）データ
+let resultRank = 1, resultNewRecord = false, resultPodium = true;
+let resultYourTime = 0, resultBestShown = 0;
+
+function finishRace() {
+  gameState = "result";
+  resultYourTime = raceTime;
+  resultNewRecord = raceTime < bestTime;          // 更新前に判定
+  if (resultNewRecord) bestTime = raceTime;
+  resultBestShown = bestTime;
+  // ランキング算出
+  if (rivalsEnabled) {
+    let ahead = 0;
+    for (const r of rivals) if (r.fin != null) ahead++; // 自分より先にゴールした台数
+    resultRank = 1 + ahead;
+  } else {
+    resultRank = (raceTime <= targetTime) ? 1 : 4;  // 3RDタイム以内なら1位入賞
+  }
+  resultPodium = resultRank <= 3;                   // 3位までで表彰台
+  setControls(false);
+  engineStop();
+  if (resultPodium) { jingleWin(); setBGM("result"); } // 勝利ファンファーレ→表彰BGMループ
+  else { stopBGM(); jingleLose(); }
+}
+
+/* =========================================================================
+   タイトル画面（本家風：市松模様の枠＋ロゴ＋メニュー）
+   ========================================================================= */
+const MENU = [
+  { key: "A",      label: "SELECTION A" },
+  { key: "B",      label: "SELECTION B" },
+  { key: "DESIGN", label: "DESIGN" },
+];
+let menuIndex = 0;
+let menuRects = [];        // タップ判定用（仮想座標）
+const titlePrev = { up:false, down:false, confirm:false }; // キー立ち上がり検出
+
+function updateTitle() {
+  if (keys.up   && !titlePrev.up)   menuIndex = (menuIndex + MENU.length - 1) % MENU.length;
+  if (keys.down && !titlePrev.down) menuIndex = (menuIndex + 1) % MENU.length;
+  const confirm = keys.a || keys.b;
+  if (confirm && !titlePrev.confirm) confirmMenu();
+  titlePrev.up = keys.up; titlePrev.down = keys.down; titlePrev.confirm = confirm;
+}
+
+function confirmMenu() {
+  const sel = MENU[menuIndex].key;
+  mobileEnterFullscreen();
+  sfxSelect();
+  if (sel === "DESIGN") { enterDesign(); return; }
+  activeTrack = defaultTrack();
+  lastTime = 0; acc = 0;
+  startRace(sel);
+}
+
+// 市松模様の枠（リング状）
+function drawCheckerFrame(x, y, w, h, cs) {
+  for (let cx = 0; cx < w; cx += cs) {
+    for (let cy = 0; cy < h; cy += cs) {
+      const onBorder = (cx < cs || cy < cs || cx >= w - cs || cy >= h - cs);
+      if (!onBorder) continue;
+      ctx.fillStyle = (((cx / cs + cy / cs) & 1) === 0) ? "#fff" : "#000";
+      ctx.fillRect(x + cx, y + cy, cs, cs);
+    }
+  }
+}
+// 小さなチェッカーフラッグ（カーソル）
+function drawMiniChecker(x, y, w, h) {
+  const s = h / 2;
+  for (let i = 0; i < w / s; i++) for (let j = 0; j < 2; j++) {
+    ctx.fillStyle = (((i + j) & 1) === 0) ? "#fff" : "#000";
+    ctx.fillRect(x + i * s, y + j * s, s, s);
+  }
+}
+
+function drawTitle() {
+  // 背景（ロイヤルブルー）
+  ctx.fillStyle = "#1820b8";
+  ctx.fillRect(0, 0, VW, VH);
+
+  // 市松枠ボックス＋ロゴ
+  const bx = VW/2 - 200, by = 48, bw = 400, bh = 120, cs = 10;
+  drawCheckerFrame(bx, by, bw, bh, cs);
+  ctx.fillStyle = "#1820b8";
+  ctx.fillRect(bx + cs, by + cs, bw - 2*cs, bh - 2*cs);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = "bold 50px 'Arial Black','Courier New',monospace";
+  ctx.lineWidth = 7; ctx.strokeStyle = "#000";
+  ctx.strokeText("EXCITEBIKE", VW/2, by + bh/2 + 2);
+  ctx.fillStyle = "#5ca0ff";
+  ctx.fillText("EXCITEBIKE", VW/2, by + bh/2 + 2);
+
+  // メニュー
+  menuRects = [];
+  ctx.font = "bold 22px 'Courier New',monospace";
+  const startY = 228, gap = 38;
+  for (let i = 0; i < MENU.length; i++) {
+    const y = startY + i * gap;
+    ctx.textAlign = "left";
+    ctx.fillStyle = (i === menuIndex) ? "#ffffff" : "#aab0ff";
+    ctx.fillText(MENU[i].label, VW/2 - 60, y);
+    menuRects.push({ x: VW/2 - 110, y: y - 18, w: 280, h: 34 });
+    // 選択中はチェッカーフラッグのカーソルを点滅表示
+    if (i === menuIndex && Math.floor(performance.now() / 250) % 2 === 0) {
+      drawMiniChecker(VW/2 - 108, y - 10, 18, 12);
+    }
+  }
+
+  // 著作権風表記（本家へのオマージュ／なりすまし回避）
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#d0d4ff";
+  ctx.font = "bold 13px 'Courier New',monospace";
+  ctx.fillText("© 2026  CANVAS BIKE  - FAN HOMAGE -", VW/2, VH - 42);
+  ctx.fillStyle = "#ffe060";
+  ctx.fillText(isIOS ? "端末を横向きにして タップで選択"
+                     : "タップ / ▲▼＋A で選択", VW/2, VH - 22);
+  ctx.textBaseline = "alphabetic";
+}
+
+/* =========================================================================
+   リザルト（レース後の表彰式）— 本家準拠：トロフィー＋表彰台＋チェッカー枠
+   ========================================================================= */
+let resultBtns = [];
+const resultPrev = { a:false, b:false };
+
+function retryRace() { sfxSelect(); lastTime = 0; acc = 0; startRace(rivalsEnabled ? "B" : "A"); }
+function goTitle()   { sfxSelect(); engineStop(); setControls(false); setBGM("title"); gameState = "title"; }
+
+function updateResult() {
+  if (keys.a && !resultPrev.a) retryRace();
+  if (keys.b && !resultPrev.b) goTitle();
+  resultPrev.a = keys.a; resultPrev.b = keys.b;
+}
+
+// 小さなトロフィー
+function drawTrophy(cx, cy, s) {
+  ctx.fillStyle = "#ffd84a";
+  ctx.fillRect(cx - s*0.5, cy - s, s, s*0.5);          // カップ上部
+  ctx.beginPath(); ctx.moveTo(cx - s*0.5, cy - s*0.5); ctx.lineTo(cx + s*0.5, cy - s*0.5);
+  ctx.lineTo(cx + s*0.2, cy); ctx.lineTo(cx - s*0.2, cy); ctx.closePath(); ctx.fill();
+  ctx.fillRect(cx - s*0.1, cy, s*0.2, s*0.3);          // 脚
+  ctx.fillRect(cx - s*0.4, cy + s*0.3, s*0.8, s*0.2);  // 台座
+  // 取っ手
+  ctx.strokeStyle = "#ffd84a"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx - s*0.5, cy - s*0.75, s*0.28, Math.PI*0.5, Math.PI*1.5); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx + s*0.5, cy - s*0.75, s*0.28, -Math.PI*0.5, Math.PI*0.5); ctx.stroke();
+}
+
+// 表彰台に立つライダー
+function drawStandingRider(cx, cy, s) {
+  ctx.fillStyle = COL.bikeBody;                          // 体（赤ジャージ）
+  ctx.fillRect(cx - s*0.28, cy - s*0.9, s*0.56, s*0.7);
+  ctx.fillStyle = "#f0f0f0";                             // 腕
+  ctx.fillRect(cx - s*0.45, cy - s*0.8, s*0.18, s*0.45);
+  ctx.fillRect(cx + s*0.27, cy - s*0.8, s*0.18, s*0.45);
+  ctx.fillStyle = "#303030";                             // 脚
+  ctx.fillRect(cx - s*0.24, cy - s*0.2, s*0.2, s*0.45);
+  ctx.fillRect(cx + s*0.04, cy - s*0.2, s*0.2, s*0.45);
+  ctx.fillStyle = COL.helmet;                            // ヘルメット
+  ctx.beginPath(); ctx.arc(cx, cy - s*1.05, s*0.28, 0, Math.PI*2); ctx.fill();
+}
+
+function drawResult() {
+  ctx.fillStyle = "#1818a8"; ctx.fillRect(0, 0, VW, VH);
+
+  // タイトル行：★★ 🏆 CHALLENGE RACE 🏆 ★★
+  ctx.fillStyle = "#5ce0e0";
+  ctx.font = "bold 22px 'Courier New',monospace";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("CHALLENGE RACE", VW/2, 40);
+  drawTrophy(VW/2 - 130, 46, 16);
+  drawTrophy(VW/2 + 130, 46, 16);
+  ctx.fillStyle = "#ffe84a"; ctx.font = "bold 16px 'Courier New',monospace";
+  ctx.fillText("★★", VW/2 - 190, 40);
+  ctx.fillText("★★", VW/2 + 190, 40);
+
+  // 表彰台（2位 / 1位 / 3位）
+  const baseY = 168, bw = 56;
+  const blocks = [
+    { x: VW/2 - bw, h: 38, n: 2 },
+    { x: VW/2,      h: 56, n: 1 },
+    { x: VW/2 + bw, h: 28, n: 3 },
+  ];
+  for (const b of blocks) {
+    ctx.fillStyle = "#d0a020";
+    ctx.fillRect(b.x - bw/2, baseY - b.h, bw, b.h);
+    ctx.strokeStyle = "#8a6810"; ctx.lineWidth = 2; ctx.strokeRect(b.x - bw/2, baseY - b.h, bw, b.h);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 18px 'Courier New',monospace";
+    ctx.fillText(String(b.n), b.x, baseY - b.h/2);
+  }
+  // 自分のライダーを順位の台に乗せる（3位以内）／圏外は脇に立たせる
+  const podBlock = blocks.find(b => b.n === resultRank);
+  if (podBlock) drawStandingRider(podBlock.x, baseY - podBlock.h, 30);
+  else drawStandingRider(VW/2 + bw*2.1, baseY, 26);
+
+  // チェッカー枠のリザルトボックス
+  const boxX = VW/2 - 200, boxY = 198, boxW = 400, boxH = 150, cs = 10;
+  drawCheckerFrame(boxX, boxY, boxW, boxH, cs);
+  ctx.fillStyle = "#000"; ctx.fillRect(boxX + cs, boxY + cs, boxW - 2*cs, boxH - 2*cs);
+  ctx.textAlign = "left"; ctx.fillStyle = "#5ce05c";
+  ctx.font = "bold 18px 'Courier New',monospace";
+  const tx = boxX + 36;
+  ctx.fillText("BEST TIME  " + (resultBestShown < Infinity ? fmtTime(resultBestShown) : "-:--:--"), tx, boxY + 38);
+  ctx.fillText("YOUR TIME  " + fmtTime(resultYourTime), tx, boxY + 66);
+  ctx.fillText("RANKING    # " + (resultRank <= 3 ? resultRank : "-"), tx, boxY + 94);
+  if (resultNewRecord) {
+    ctx.fillStyle = (Math.floor(performance.now()/300) % 2 === 0) ? "#ffe84a" : "#ff8030";
+    ctx.fillText("IT'S A NEW RECORD!", tx, boxY + 126);
+  } else {
+    ctx.fillStyle = resultPodium ? "#5ce0e0" : "#ff8080";
+    ctx.fillText(resultPodium ? "QUALIFIED!" : "TRY AGAIN...", tx, boxY + 126);
+  }
+
+  // 下部：RETRY / TITLE ボタン
+  resultBtns = [];
+  const mkRBtn = (x, label, act) => {
+    const w = 150, h = 34, y = VH - 44;
+    ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 18px 'Courier New',monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(label, x + w/2, y + h/2);
+    resultBtns.push({ x, y, w, h, act });
+  };
+  mkRBtn(VW/2 - 165, "RETRY (Ⓐ)", retryRace);
+  mkRBtn(VW/2 + 15,  "TITLE (Ⓑ)", goTitle);
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+}
+
+/* =========================================================================
+   DESIGNモード（トラックエディタ）
+   本家P10-17：障害物を配置してオリジナルトラックを作る要素をスマホ向けに再現。
+   ◀▶=配置カーソル移動 / ▲▼=対象レーン / A=設置 / B=消去 / 上のパレットで種類選択
+   ========================================================================= */
+let designTrack = [];          // 配置済み {c, type, lane}
+let designPos = 0;             // 配置カーソルのコース座標
+let designLane = 1;            // 配置対象レーン
+let designBrush = "rampS";     // 選択中の障害物
+let designLaps = 2;            // 周回数(1-9)
+const DESIGN_MAX = 50;         // 配置上限（本家準拠：約50個）
+const DESIGN_MIN_LEN = 4000;   // 最低コース長
+const BRUSHES = [
+  { type:"rampS",     label:"小ジャンプ" },
+  { type:"rampL",     label:"大ジャンプ" },
+  { type:"rampSuper", label:"スーパー" },
+  { type:"mud",       label:"ぬかるみ" },
+  { type:"cool",      label:"クール≫" },
+  { type:"bump",      label:"突起" },
+];
+let paletteRects = [];         // パレットのタップ領域（仮想座標）
+let designBtns = [];           // 操作ボタンのタップ領域（仮想座標）
+const dprev = { up:false, down:false, a:false, b:false };
+
+function enterDesign() {
+  setControls(true);
+  setBGM("title");
+  gameState = "design";
+}
+
+// 自作コースの1周長（末尾の障害物＋ゴール用の余白）
+function designLapLen() {
+  let maxC = 0;
+  for (const o of designTrack) maxC = Math.max(maxC, o.c + obstacleWidth(o.type));
+  return Math.max(DESIGN_MIN_LEN, maxC + 1500);
+}
+
+function placeBrush() {
+  if (designTrack.length >= DESIGN_MAX) return;       // メモリ一杯（FINISH）
+  const c = Math.round(designPos / 20) * 20;          // 20px グリッドにスナップ
+  const w = obstacleWidth(designBrush);
+  if (designTrack.some(o => o.lane === designLane && Math.abs(o.c - c) < w * 0.6)) return; // 重複回避
+  designTrack.push({ c, type: designBrush, lane: designLane });
+}
+
+function eraseAt() {  // CL（クリア）：対象レーンでカーソルに最も近い障害物を消す
+  let best = -1, bd = 1e9;
+  for (let i = 0; i < designTrack.length; i++) {
+    const o = designTrack[i];
+    if (o.lane !== designLane) continue;
+    const d = Math.abs(o.c - designPos);
+    if (d < bd) { bd = d; best = i; }
+  }
+  if (best >= 0 && bd < obstacleWidth(designTrack[best].type) + 40) designTrack.splice(best, 1);
+}
+
+function playDesign(sel) {
+  if (designTrack.length === 0) return;               // 空コースは再生しない
+  activeTrack = {
+    pattern: designTrack.map(o => ({ off: o.c, type: o.type, lane: o.lane })),
+    lapLen: designLapLen(),
+    laps: designLaps,
+  };
+  lastTime = 0; acc = 0;
+  startRace(sel);
+}
+
+function updateDesign() {
+  const step = 7;
+  if (keys.left)  designPos = Math.max(0, designPos - step);
+  if (keys.right) designPos += step;
+  if (keys.up   && !dprev.up)   designLane = Math.max(0, designLane - 1);
+  if (keys.down && !dprev.down) designLane = Math.min(CONFIG.LANE_COUNT - 1, designLane + 1);
+  if (keys.a && !dprev.a) placeBrush();
+  if (keys.b && !dprev.b) eraseAt();
+  dprev.up = keys.up; dprev.down = keys.down; dprev.a = keys.a; dprev.b = keys.b;
+}
+
+// 障害物の小アイコン（パレット／配置表示用）
+function drawBrushIcon(type, cx, cy, s) {
+  switch (type) {
+    case "rampS": case "rampL": case "rampSuper": {
+      const h = type==="rampSuper" ? s*1.3 : type==="rampL" ? s*1.0 : s*0.7;
+      const bx = cx - s/2, gy = cy + s/2, pk = bx + s*0.42;
+      ctx.fillStyle = COL.rampFace;  // 登り面（陰）
+      ctx.beginPath(); ctx.moveTo(bx, gy); ctx.lineTo(pk, gy - h); ctx.lineTo(pk, gy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = COL.rampTop;   // 下り面（明）
+      ctx.beginPath(); ctx.moveTo(pk, gy - h); ctx.lineTo(cx + s/2, gy); ctx.lineTo(pk, gy); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = COL.rampLine; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(bx, gy); ctx.lineTo(pk, gy - h); ctx.lineTo(cx + s/2, gy); ctx.stroke();
+      break;
+    }
+    case "mud":
+      ctx.fillStyle = COL.mud;
+      ctx.beginPath(); ctx.ellipse(cx, cy + s/3, s/2, s/4, 0, 0, Math.PI*2); ctx.fill();
+      break;
+    case "cool":
+      ctx.fillStyle = COL.cool; ctx.fillRect(cx - s/2, cy - s/3, s, s*0.66);
+      ctx.fillStyle = COL.coolArrow;
+      for (let i = 0; i < 2; i++) {
+        const ax = cx - s/3 + i * s*0.4;
+        ctx.beginPath();
+        ctx.moveTo(ax, cy - s/4); ctx.lineTo(ax + s*0.25, cy); ctx.lineTo(ax, cy + s/4); ctx.lineTo(ax + s*0.1, cy);
+        ctx.closePath(); ctx.fill();
+      }
+      break;
+    case "bump":
+      ctx.fillStyle = COL.rampEdge;
+      ctx.beginPath();
+      ctx.moveTo(cx - s/3, cy + s/2); ctx.lineTo(cx + s/3, cy + s/2); ctx.lineTo(cx, cy + s/2 - s*0.5);
+      ctx.closePath(); ctx.fill();
+      break;
+  }
+}
+
+function screenXd(c) { return CONFIG.PLAYER_X + (c - designPos); }
+
+function drawDesign() {
+  ctx.fillStyle = "#202840"; ctx.fillRect(0, 0, VW, VH);
+
+  // --- 上部：操作ボタン ---
+  designBtns = [];
+  const mkBtn = (x, y, w, h, label, act, col) => {
+    ctx.fillStyle = col || "rgba(0,0,0,0.55)"; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 13px 'Courier New',monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(label, x + w/2, y + h/2);
+    designBtns.push({ x, y, w, h, act });
+  };
+  mkBtn(12, 6, 84, 24, "PLAY A", () => playDesign("A"), "rgba(40,130,40,0.6)");
+  mkBtn(100, 6, 84, 24, "PLAY B", () => playDesign("B"), "rgba(40,130,40,0.6)");
+  // 右上隅は mute ボタン(DOM)が乗るため、52px ぶん左へ寄せて競合を回避
+  mkBtn(VW-152, 6, 88, 24, "TITLE", () => { setBGM("title"); gameState = "title"; setControls(false); });
+  mkBtn(VW-252, 6, 92, 24, "CLEAR", () => { designTrack.length = 0; }, "rgba(150,40,40,0.6)");
+  mkBtn(VW/2-80, 6, 24, 24, "-", () => { designLaps = Math.max(1, designLaps - 1); });
+  mkBtn(VW/2+56, 6, 24, 24, "+", () => { designLaps = Math.min(9, designLaps + 1); });
+  ctx.fillStyle = "#fff"; ctx.font = "bold 14px 'Courier New',monospace";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("LAP " + designLaps, VW/2, 19);
+
+  // --- パレット（上段、左右コントローラーと干渉しない上部に配置）---
+  paletteRects = [];
+  const pw = 104, ph = 44, gap = 8;
+  const totalW = BRUSHES.length * pw + (BRUSHES.length - 1) * gap;
+  let px = VW/2 - totalW/2, py = 38;
+  for (const b of BRUSHES) {
+    const sel = (b.type === designBrush);
+    ctx.fillStyle = sel ? "rgba(255,210,40,0.35)" : "rgba(0,0,0,0.5)";
+    ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = sel ? "#ffd028" : "#fff"; ctx.lineWidth = sel ? 2.5 : 1.2;
+    ctx.strokeRect(px, py, pw, ph);
+    drawBrushIcon(b.type, px + 18, py + ph/2, 18);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 11px 'Courier New',monospace";
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText(b.label, px + 34, py + ph/2);
+    paletteRects.push({ x: px, y: py, w: pw, h: ph, type: b.type });
+    px += pw + gap;
+  }
+
+  // 個数表示
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = designTrack.length >= DESIGN_MAX ? "#ff6060" : "#fff";
+  ctx.font = "bold 12px 'Courier New',monospace";
+  ctx.fillText((designTrack.length >= DESIGN_MAX ? "FINISH  " : "") + "OBJ " + designTrack.length + "/" + DESIGN_MAX, 12, 100);
+
+  // --- トラック（編集領域）---
+  const top = 122, bottom = 300;
+  const laneY = (l) => top + (bottom - top) * (l / (CONFIG.LANE_COUNT - 1));
+  for (let l = 0; l < CONFIG.LANE_COUNT; l++) {
+    const y = laneY(l), ny = (l < CONFIG.LANE_COUNT-1) ? laneY(l+1) : bottom + 18;
+    ctx.fillStyle = (l % 2 === 0) ? COL.lane : COL.laneAlt;
+    ctx.fillRect(0, y, VW, ny - y);
+    if (l === designLane) { ctx.fillStyle = "rgba(255,255,255,0.13)"; ctx.fillRect(0, y, VW, ny - y); }
+  }
+  // 配置済み障害物
+  for (const o of designTrack) {
+    const sx = screenXd(o.c);
+    if (sx < -30 || sx > VW + 30) continue;
+    drawBrushIcon(o.type, sx, laneY(o.lane) - 12, 20);
+  }
+  // 配置カーソル
+  const cx = CONFIG.PLAYER_X;
+  ctx.strokeStyle = "rgba(255,255,0,0.85)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(cx, top - 8); ctx.lineTo(cx, bottom + 18); ctx.stroke();
+  const cyl = laneY(designLane);
+  ctx.fillStyle = "rgba(255,255,0,0.9)";
+  ctx.beginPath(); ctx.moveTo(cx, cyl - 24); ctx.lineTo(cx - 6, cyl - 34); ctx.lineTo(cx + 6, cyl - 34); ctx.closePath(); ctx.fill();
+  // 位置メーター
+  ctx.fillStyle = "#cfe0ff"; ctx.font = "bold 12px 'Courier New',monospace"; ctx.textAlign = "right";
+  ctx.fillText("POS " + Math.round(designPos), VW - 12, 100);
+
+  // 操作ヒント
+  ctx.textAlign = "center"; ctx.fillStyle = "#ffe060";
+  ctx.font = "bold 13px 'Courier New',monospace";
+  ctx.fillText("◀▶=移動  ▲▼=レーン  Ⓐ=設置  Ⓑ=消去  / 上のパレットで種類を選択", VW/2, bottom + 36);
+}
+
+/* =========================================================================
+   描画
+   ========================================================================= */
+function draw() {
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle = COL.black;
+  ctx.fillRect(0,0, canvas.width, canvas.height);
+  ctx.setTransform(scale,0,0,scale, offX, offY);
+  ctx.beginPath(); ctx.rect(0,0,VW,VH); ctx.clip();
+
+  if (gameState === "title")  { drawTitle();  return; }
+  if (gameState === "design") { drawDesign(); return; }
+  if (gameState === "result") { drawResult(); return; }
+
+  drawInfield();
+  drawGround();
+  drawObstacles();
+  drawFinish();
+  if (rivalsEnabled) drawRivals();
+  drawPlayer();
+  drawHUD();
+}
+
+// ゴールのチェッカーフラッグ＆「FINISH」表示
+function drawFinish() {
+  const sx = screenX(FINISH_POS());
+  if (sx < -30 || sx > VW + 60) return;
+  const top = TRACK_TOP, bottom = VH - 54, cs = 11;
+  // 路面のチェッカー帯（2列）
+  for (let y = top; y < bottom; y += cs) {
+    for (let k = 0; k < 2; k++) {
+      ctx.fillStyle = (((Math.floor((y - top)/cs) + k) & 1) === 0) ? "#fff" : "#000";
+      ctx.fillRect(sx + k*cs, y, cs, cs);
+    }
+  }
+  // ポール＋チェッカー旗
+  ctx.fillStyle = "#aaa"; ctx.fillRect(sx - 2, top - 34, 3, 36);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
+    ctx.fillStyle = (((i + j) & 1) === 0) ? "#fff" : "#000";
+    ctx.fillRect(sx + 2 + i*6, top - 34 + j*6, 6, 6);
+  }
+  // FINISH 文字（チェッカー上でも読めるよう縁取り）
+  ctx.font = "bold 16px 'Courier New',monospace";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.lineWidth = 3; ctx.strokeStyle = "#000"; ctx.strokeText("FINISH", sx + 11, (top + bottom) / 2);
+  ctx.fillStyle = "#fff"; ctx.fillText("FINISH", sx + 11, (top + bottom) / 2);
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+}
+
+// オフスクリーン素材（茂みタイル・観客ストリップ）を一度だけ生成し、
+// 毎フレームは drawImage で貼るだけにして arc/fillRect の大量発行を避ける（性能対策）。
+function makeCanvas(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+
+const BUSH_STEP = 56, BUSH_BASE = 16;
+let bushTile = null;
+function buildBushTile() {
+  bushTile = makeCanvas(BUSH_STEP, 24);
+  const c = bushTile.getContext("2d");
+  c.fillStyle = COL.bushDark;
+  c.beginPath(); c.arc(8, BUSH_BASE, 7, 0, Math.PI*2); c.arc(16, BUSH_BASE, 8, 0, Math.PI*2); c.arc(24, BUSH_BASE, 7, 0, Math.PI*2); c.fill();
+  c.fillStyle = COL.bushLite;
+  c.beginPath(); c.arc(14, BUSH_BASE-3, 4, 0, Math.PI*2); c.arc(21, BUSH_BASE-2, 3, 0, Math.PI*2); c.fill();
+}
+// 小さな茂みの列（タイルを横スクロールで敷き詰め）
+function drawBushRow(y) {
+  if (!bushTile) buildBushTile();
+  const scroll = player.pos % BUSH_STEP;
+  for (let x = -scroll; x < VW + BUSH_STEP; x += BUSH_STEP) ctx.drawImage(bushTile, x, y - BUSH_BASE);
+}
+
+const CROWD_REPEAT = 60; // 色パターンの周期(20px×3色)
+let crowdStrip = null;
+function buildCrowdStrip() {
+  crowdStrip = makeCanvas(VW + CROWD_REPEAT, 50);
+  const c = crowdStrip.getContext("2d");
+  const cols = [COL.crowd1, COL.crowd2, COL.crowd3];
+  for (let row = 0; row < 5; row++) {
+    const ry = row * 9;
+    for (let x = 0; x < crowdStrip.width; x += 20) {
+      c.fillStyle = cols[(Math.floor(x/20) + row * 2) % 3];
+      c.fillRect(x, ry, 6, 6);
+    }
+  }
+}
+
+// 上部インフィールド（本家準拠：緑の芝＋観客＋バナー＋バンティング＋BEST）
+const TRACK_TOP = VH * 0.42;
+function drawInfield() {
+  // 芝
+  ctx.fillStyle = COL.grass;
+  ctx.fillRect(0, 0, VW, TRACK_TOP);
+
+  // 最上段：観客席（事前生成ストリップを横スクロールで1回 drawImage）
+  if (!crowdStrip) buildCrowdStrip();
+  ctx.drawImage(crowdStrip, -((player.pos * 0.15) % CROWD_REPEAT), 4);
+
+  // バナー（紫の帯）＋ビルボード看板＋BEST
+  const by = 54, bh = 24, bx = 0, bw = VW;
+  ctx.fillStyle = COL.banner; ctx.fillRect(bx, by, bw, bh);
+  // 左：BESTタイム
+  ctx.fillStyle = COL.white;
+  ctx.font = "bold 15px 'Courier New',monospace";
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillText("BEST " + (bestTime < Infinity ? fmtTime(bestTime) : "-:--:--"), 14, by + bh/2);
+  // 右：ビルボード看板（ゲームタイトル）
+  const sw = 138, sx = VW - sw - 10, sy = by + 3, sh = bh - 6;
+  ctx.fillStyle = "#fff"; ctx.fillRect(sx, sy, sw, sh);
+  ctx.fillStyle = "#1830b0"; ctx.font = "bold 13px 'Arial Black','Courier New',monospace";
+  ctx.textAlign = "center";
+  ctx.fillText("EXCITEBIKE", sx + sw/2, by + bh/2 + 1);
+
+  // バンティング（バナー下の白い三角の連なり）
+  const tw = 16, tscroll = player.pos % tw;
+  ctx.fillStyle = "#f0f0f0";
+  for (let x = -tscroll; x < VW + tw; x += tw) {
+    ctx.beginPath();
+    ctx.moveTo(x, by + bh); ctx.lineTo(x + tw, by + bh); ctx.lineTo(x + tw/2, by + bh + 9);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+
+  // トラック直前の茂みの列
+  drawBushRow(TRACK_TOP - 8);
+}
+
+// 赤い三角ハザード帯（トラックの縁取り）
+function drawHazard(y, h, pointUp) {
+  const w = 20, scroll = player.pos % w;
+  ctx.fillStyle = COL.hazard;
+  ctx.fillRect(0, y, VW, h);
+  ctx.fillStyle = "#fff";
+  for (let x = -scroll; x < VW; x += w) {
+    ctx.beginPath();
+    if (pointUp) { ctx.moveTo(x, y + h); ctx.lineTo(x + w/2, y + 2); ctx.lineTo(x + w, y + h); }
+    else         { ctx.moveTo(x, y);     ctx.lineTo(x + w/2, y + h - 2); ctx.lineTo(x + w, y); }
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+function drawGround() {
+  const hudTop = VH - 38;
+  const trackTop = TRACK_TOP, trackBottom = hudTop - 16; // 下に芝の帯を残す
+  // トラック下の芝帯（本家の緑のストリップ）
+  ctx.fillStyle = COL.grass;
+  ctx.fillRect(0, trackBottom, VW, hudTop - trackBottom);
+  ctx.fillStyle = COL.ground;
+  ctx.fillRect(0, trackTop, VW, trackBottom - trackTop);
+  for (let lane = 0; lane < CONFIG.LANE_COUNT; lane++) {
+    const y = laneGroundY(lane);
+    const next = (lane < CONFIG.LANE_COUNT-1) ? laneGroundY(lane+1) : trackBottom;
+    ctx.fillStyle = (lane % 2 === 0) ? COL.lane : COL.laneAlt;
+    ctx.fillRect(0, y, VW, next - y);
+  }
+  // スクロールするレーンライン
+  ctx.strokeStyle = COL.laneLine; ctx.lineWidth = 2;
+  const dash = player.pos % 80;
+  for (let lane = 0; lane < CONFIG.LANE_COUNT; lane++) {
+    const y = laneGroundY(lane);
+    ctx.beginPath();
+    for (let x = -dash; x < VW; x += 80) { ctx.moveTo(x, y); ctx.lineTo(x + 40, y); }
+    ctx.stroke();
+  }
+  // 赤いハザード縁取り（トラック上下）
+  drawHazard(trackTop, 8, true);
+  drawHazard(trackBottom - 8, 8, false);
+  // トラック下際の茂みの列（芝帯の中）
+  drawBushRow(trackBottom + 8);
+}
+
+// コース座標 c → 画面X
+function screenX(c) { return CONFIG.PLAYER_X + (c - player.pos); }
+
+function drawObstacles() {
+  for (const o of obstacles) {
+    const sx = screenX(o.c);
+    const w = obstacleWidth(o.type);
+    if (sx < -w - 60 || sx > VW + 60) continue;
+    const lanes = (o.lane === -1) ? [0,1,2,3] : [o.lane];
+    for (const lane of lanes) {
+      const gy = laneGroundY(lane), sc = laneScale(lane);
+      switch (o.type) {
+        case "rampS":     drawRamp(sx, gy, "small", sc); break;
+        case "rampL":     drawRamp(sx, gy, "large", sc); break;
+        case "rampSuper": drawRamp(sx, gy, "super", sc); break;
+        case "mud":       drawMud(sx, gy, w, sc); break;
+        case "bump":      drawBump(sx, gy, sc); break;
+        case "cool":      drawCool(sx, gy, w, sc); break;
+      }
+    }
+  }
+}
+
+// 本家風の茶色い3Dジャンプ台（陰のある登り面＋明るい下り面＋等高線）
+function drawRamp(x, gy, size, sc) {
+  const w = (size==="super"?120 : size==="large"?96 : 66) * sc;
+  const h = (size==="super"?56  : size==="large"?42 : 28) * sc;
+  const peakX = x + w * 0.42;        // 稜線（やや左寄り）
+  // 登り面（左・陰）
+  ctx.fillStyle = COL.rampFace;
+  ctx.beginPath();
+  ctx.moveTo(x, gy); ctx.lineTo(peakX, gy - h); ctx.lineTo(peakX, gy);
+  ctx.closePath(); ctx.fill();
+  // 下り面（右・明）
+  ctx.fillStyle = COL.rampTop;
+  ctx.beginPath();
+  ctx.moveTo(peakX, gy - h); ctx.lineTo(x + w, gy); ctx.lineTo(peakX, gy);
+  ctx.closePath(); ctx.fill();
+  // 等高線（水平）
+  ctx.strokeStyle = COL.rampLine; ctx.lineWidth = 1.4;
+  for (let i = 1; i < 4; i++) {
+    const yy = gy - h * i / 4;
+    const lx  = x + (peakX - x) * (i / 4);
+    const rx2 = (x + w) - ((x + w) - peakX) * (i / 4);
+    ctx.beginPath(); ctx.moveTo(lx, yy); ctx.lineTo(rx2, yy); ctx.stroke();
+  }
+  // 稜線＋輪郭
+  ctx.beginPath(); ctx.moveTo(peakX, gy - h); ctx.lineTo(peakX, gy); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x, gy); ctx.lineTo(peakX, gy - h); ctx.lineTo(x + w, gy);
+  ctx.stroke();
+}
+
+function drawMud(x, gy, w, sc) {
+  const ww = w * sc, hh = 10 * sc;
+  ctx.fillStyle = COL.mud;
+  ctx.beginPath(); ctx.ellipse(x + ww/2, gy + 2, ww/2, hh, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = "rgba(120,160,200,0.35)";
+  ctx.fillRect(x + ww*0.3, gy - hh*0.2, ww*0.4, 2);
+}
+
+function drawBump(x, gy, sc) {
+  const w = 36 * sc, h = 16 * sc;
+  ctx.fillStyle = COL.rampEdge;
+  ctx.beginPath();
+  ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.lineTo(x + w*0.5, gy - h);
+  ctx.closePath(); ctx.fill();
+}
+
+// クールゾーン（≫マーク帯）
+function drawCool(x, gy, w, sc) {
+  const ww = w * sc, hh = 18 * sc;
+  ctx.fillStyle = COL.cool;
+  ctx.fillRect(x, gy - hh, ww, hh);
+  ctx.fillStyle = COL.coolArrow;
+  const n = Math.floor(ww / (20*sc));
+  for (let i = 0; i < n; i++) {
+    const ax = x + 6*sc + i * 20*sc;
+    ctx.beginPath();
+    ctx.moveTo(ax, gy - hh + 3*sc);
+    ctx.lineTo(ax + 9*sc, gy - hh/2);
+    ctx.lineTo(ax, gy - 3*sc);
+    ctx.lineTo(ax + 3*sc, gy - hh/2);
+    ctx.closePath(); ctx.fill();
+  }
+}
+
+function drawRivals() {
+  for (const r of rivals) {
+    const sx = screenX(r.c);
+    if (sx < -40 || sx > VW + 40) continue;
+    const gy = laneGroundY(r.lane), sc = laneScale(r.lane);
+    ctx.save();
+    ctx.translate(sx, gy); ctx.scale(sc, sc);
+    if (r.down > 0) ctx.rotate(Math.sin(r.down*0.5) * 0.5); // 転倒演出
+    drawBikeShape(false, r.color, COL.rivalHelmet, r.wheelSpin);
+    ctx.restore();
+  }
+}
+
+function drawPlayer() {
+  const lane = player.laneVisual;
+  const baseY = laneGroundY(lane) - player.height;
+  const sc = laneScale(lane);
+  const x = CONFIG.PLAYER_X;
+
+  // 影
+  if (player.airborne) {
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.beginPath(); ctx.ellipse(x, laneGroundY(lane), 22*sc, 5*sc, 0, 0, Math.PI*2); ctx.fill();
+  }
+
+  ctx.save();
+  ctx.translate(x, baseY); ctx.scale(sc, sc);
+  ctx.rotate(-player.angle);
+  if (player.crash > 0) {
+    ctx.rotate(Math.sin(player.crash * 0.5) * 0.5);
+    if (Math.floor(player.crash / 4) % 2 === 0) ctx.globalAlpha = 0.55;
+  }
+  const heatFlash = player.overheat > 0 && Math.floor(player.overheat/6)%2===0;
+  drawBikeShape(heatFlash, COL.bikeBody, COL.helmet, player.wheelSpin);
+  ctx.restore();
+
+  // オーバーヒートの煙
+  if (player.overheat > 0) {
+    ctx.fillStyle = "rgba(210,210,210,0.6)";
+    for (let i = 0; i < 3; i++) {
+      const t = (performance.now()/200 + i) % 3;
+      ctx.beginPath(); ctx.arc(x - 6, baseY - 30*sc - t*14, (3 + t*3)*sc, 0, Math.PI*2); ctx.fill();
+    }
+  }
+}
+
+// バイク＋ライダー（本家エキサイトバイク風：前傾姿勢のモトクロッサー、右向き）。
+// 原点は前後輪の中央・地面。bodyCol=バイク色, helmetCol=ヘルメット色。
+function drawBikeShape(heatFlash, bodyCol, helmetCol, spin) {
+  const body   = heatFlash ? "#ff8000" : bodyCol;
+  const jersey = "#f0f0f0";   // 白いレーシングスーツ
+  const boot   = "#202020";
+  const R  = 10;              // 車輪半径
+  const rx = -16, fx = 16;    // 後輪/前輪の中心X
+  const wy = -R;              // 車輪中心Y（接地はy=0）
+
+  // --- 車輪（黒タイヤ＋ハブ＋回転スポーク）---
+  for (const wx of [rx, fx]) {
+    ctx.fillStyle = COL.wheel;
+    ctx.beginPath(); ctx.arc(wx, wy, R, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = "#555";                              // リム
+    ctx.beginPath(); ctx.arc(wx, wy, R - 2.5, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = COL.wheel;
+    ctx.beginPath(); ctx.arc(wx, wy, R - 4.5, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = COL.hub; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let s = 0; s < 6; s++) {
+      const a = spin + s * Math.PI/3;
+      ctx.moveTo(wx, wy); ctx.lineTo(wx + Math.cos(a)*(R-3), wy + Math.sin(a)*(R-3));
+    }
+    ctx.stroke();
+    ctx.fillStyle = COL.hub;
+    ctx.beginPath(); ctx.arc(wx, wy, 2, 0, Math.PI*2); ctx.fill();
+  }
+
+  ctx.lineCap = "round";
+
+  // --- 車体（フレーム・タンク・シート・エンジン）---
+  ctx.fillStyle = "#303030";                              // エンジン/スイングアーム
+  ctx.beginPath();
+  ctx.moveTo(rx, wy); ctx.lineTo(-4, wy - 3); ctx.lineTo(6, wy - 2); ctx.lineTo(fx, wy);
+  ctx.lineTo(6, wy + 1); ctx.lineTo(-2, wy + 1); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = body;                                   // リアフェンダー〜シート〜タンク
+  ctx.beginPath();
+  ctx.moveTo(rx - 4, wy - 7);                             // 後端（泥よけ）
+  ctx.lineTo(-6, wy - 11);
+  ctx.lineTo(2, wy - 11);                                 // シート
+  ctx.lineTo(10, wy - 9);                                 // タンク
+  ctx.lineTo(12, wy - 4);
+  ctx.lineTo(-2, wy - 4);
+  ctx.closePath(); ctx.fill();
+  // フロントフォーク
+  ctx.strokeStyle = "#404040"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(11, wy - 9); ctx.lineTo(fx, wy); ctx.stroke();
+  // フロントフェンダー（泥よけ）
+  ctx.fillStyle = body;
+  ctx.fillRect(fx - 6, wy - 9, 12, 3);
+
+  // --- ライダー（前傾姿勢）---
+  // 後ろ脚（ブーツ：膝を曲げてステップへ）
+  ctx.strokeStyle = boot; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(-3, wy - 12); ctx.lineTo(-1, wy - 4); ctx.lineTo(4, wy - 1); ctx.stroke();
+  // 胴体（背中を前傾させて肩へ）
+  ctx.strokeStyle = jersey; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.moveTo(-5, wy - 14); ctx.lineTo(7, wy - 22); ctx.stroke();
+  // 腰（白）
+  ctx.fillStyle = jersey;
+  ctx.beginPath(); ctx.arc(-5, wy - 14, 4.5, 0, Math.PI*2); ctx.fill();
+  // 腕（肩→ハンドル）
+  ctx.strokeStyle = jersey; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(7, wy - 21); ctx.lineTo(15, wy - 14); ctx.stroke();
+  // ハンドルバー
+  ctx.strokeStyle = "#202020"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(11, wy - 9); ctx.lineTo(16, wy - 15); ctx.stroke();
+  // ヘルメット
+  ctx.fillStyle = helmetCol;
+  ctx.beginPath(); ctx.arc(11, wy - 26, 5.5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#cfe8ff";                              // バイザー
+  ctx.beginPath(); ctx.moveTo(13, wy - 28); ctx.lineTo(17, wy - 27); ctx.lineTo(16, wy - 24); ctx.lineTo(13, wy - 25); ctx.closePath(); ctx.fill();
+  // ゼッケン（白プレート）
+  ctx.fillStyle = "#fff"; ctx.fillRect(2, wy - 9, 6, 5);
+
+  ctx.lineCap = "butt";
+}
+
+/* ===== HUD（3RD / TEMP / TIME / LAP）===== */
+function fmtTime(frames) {
+  const total = frames / 60;
+  const m = Math.floor(total / 60);
+  const s = Math.floor(total % 60);
+  const c = Math.floor((total - Math.floor(total)) * 100);
+  return m + ":" + String(s).padStart(2,"0") + ":" + String(c).padStart(2,"0");
+}
+
+function drawHUD() {
+  // 上：ラップ
+  ctx.fillStyle = COL.white;
+  ctx.font = "bold 18px 'Courier New', monospace";
+  ctx.textAlign = "left";
+  ctx.fillText("LAP " + lap + "/" + activeTrack.laps, 14, 26);
+  ctx.textAlign = "right";
+  ctx.fillText("SPEED " + Math.round(player.speed*12), VW-14, 26);
+
+  // 下部バー（本家準拠：3RD=赤 / TEMP=中央メーター筐体 / TIME=緑）
+  const barH = 38, barY = VH - barH;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, barY, VW, barH);
+
+  // 左：3RD（入賞タイム）
+  ctx.textAlign = "left";
+  ctx.font = "bold 11px 'Courier New', monospace"; ctx.fillStyle = "#ff4030";
+  ctx.fillText("3RD", 16, barY + 14);
+  ctx.font = "bold 16px 'Courier New', monospace"; ctx.fillStyle = COL.white;
+  ctx.fillText(fmtTime(targetTime), 16, barY + 30);
+
+  // 右：自分のTIME（ラベルはオレンジ）
+  ctx.textAlign = "right";
+  ctx.font = "bold 11px 'Courier New', monospace"; ctx.fillStyle = "#ff9020";
+  ctx.fillText("TIME", VW - 16, barY + 14);
+  ctx.font = "bold 16px 'Courier New', monospace";
+  ctx.fillStyle = (raceTime <= targetTime) ? COL.white : "#ff8080";
+  ctx.fillText(fmtTime(raceTime), VW - 16, barY + 30);
+
+  // 中央：TEMPメーター（青い筐体のデバイス風）
+  ctx.textAlign = "center";
+  ctx.font = "bold 11px 'Courier New', monospace"; ctx.fillStyle = "#ff4030";
+  ctx.fillText("TEMP", VW/2, barY + 11);
+  const gw = 80, gh = 11, gx = VW/2 - gw/2, gy = barY + 19;
+  // 青い筐体
+  ctx.fillStyle = COL.meterBody;
+  ctx.fillRect(gx - 14, gy - 5, gw + 28, gh + 12);
+  ctx.strokeStyle = "#1a2c78"; ctx.lineWidth = 2; ctx.strokeRect(gx - 14, gy - 5, gw + 28, gh + 12);
+  // 左右の丸ツマミ
+  ctx.fillStyle = COL.meterKnob;
+  ctx.beginPath(); ctx.arc(gx - 7, gy + gh/2, 4.5, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(gx + gw + 7, gy + gh/2, 4.5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = "#888";
+  ctx.beginPath(); ctx.arc(gx - 7, gy + gh/2, 2, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(gx + gw + 7, gy + gh/2, 2, 0, Math.PI*2); ctx.fill();
+  // ゲージ窓（暗い下地に緑→赤のスケール、温度ぶんだけ点灯）
+  ctx.fillStyle = "#0a1020"; ctx.fillRect(gx, gy, gw, gh);
+  const ratio = temp / CONFIG.TEMP_MAX;
+  const filled = gw * ratio;
+  const greenW = Math.min(filled, gw * 0.66);
+  ctx.fillStyle = (player.overheat > 0 && Math.floor(player.overheat/5)%2===0) ? "#fff" : COL.tempLow;
+  ctx.fillRect(gx + 1, gy + 1, Math.max(0, greenW - 1), gh - 2);
+  if (filled > gw * 0.66) {
+    ctx.fillStyle = COL.tempHigh;
+    ctx.fillRect(gx + gw * 0.66, gy + 1, filled - gw * 0.66, gh - 2);
+  }
+  // 目盛り
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1;
+  for (let i = 1; i < 6; i++) { ctx.beginPath(); ctx.moveTo(gx + gw*i/6, gy); ctx.lineTo(gx + gw*i/6, gy + gh); ctx.stroke(); }
+  ctx.strokeStyle = "#1a2c78"; ctx.lineWidth = 1.5; ctx.strokeRect(gx, gy, gw, gh);
+
+  // 中央メッセージ
+  ctx.textAlign = "center";
+  if (player.overheat > 0) {
+    ctx.fillStyle = "#ff4030"; ctx.font = "bold 30px 'Courier New', monospace";
+    ctx.fillText("OVERHEAT!", VW/2, VH*0.30);
+    ctx.font = "bold 13px 'Courier New', monospace"; ctx.fillStyle = "#fff";
+    ctx.fillText("Aボタン連打で早く復帰", VW/2, VH*0.30 + 22);
+  } else if (player.crash > 0) {
+    ctx.fillStyle = "#ffd030"; ctx.font = "bold 30px 'Courier New', monospace";
+    ctx.fillText("CRASH!", VW/2, VH*0.30);
+    ctx.font = "bold 13px 'Courier New', monospace"; ctx.fillStyle = "#fff";
+    ctx.fillText("Aボタン連打で早く復帰", VW/2, VH*0.30 + 22);
+  } else if (player.airborne) {
+    const ok = Math.abs(player.angle) <= CONFIG.LAND_TOLERANCE;
+    ctx.fillStyle = ok ? "#40ff40" : "#ff5050";
+    ctx.font = "bold 14px 'Courier New', monospace";
+    ctx.fillText(ok ? "ANGLE OK" : "ADJUST ANGLE!", VW/2, VH*0.18);
+  }
+  if (lapFlash > 0 && lap > 1) {
+    ctx.fillStyle = "#ffe040"; ctx.font = "bold 26px 'Courier New', monospace";
+    ctx.fillText("LAP " + lap, VW/2, VH*0.42);
+  }
+}
+
+/* =========================================================================
+   メインループ（固定タイムステップ＋例外保護）
+   ========================================================================= */
+let lastTime = 0, acc = 0;
+const STEP = 1000 / 60;
+
+function loop(now) {
+  try {
+    if (!lastTime) lastTime = now;
+    let dt = now - lastTime; lastTime = now;
+    if (dt > 100) dt = 100;
+    acc += dt;
+    while (acc >= STEP) { update(); acc -= STEP; }
+    draw();
+  } catch (err) {
+    if (window.console) console.error(err);
+  } finally {
+    requestAnimationFrame(loop);
+  }
+}
+requestAnimationFrame(loop);
+
+/* =========================================================================
+   オーバーレイ / 開始 / スマホ最適化
+   ========================================================================= */
+const controlsEl = document.querySelector(".controls");
+
+// プレイ中だけオンスクリーンコントローラーを表示（タイトル/リザルトでは隠す）
+function setControls(v) {
+  controlsEl.style.display = v ? "" : "none";
+  // 表示/非表示どちらでも矩形を再キャッシュ。非表示時は0矩形になり、
+  // タイトル等で「以前のコントローラ位置」をタップしても誤反応しない。
+  cacheButtonRects();
+}
+
+let mobileInit = false;
+function mobileEnterFullscreen() {
+  if (mobileInit) return;
+  mobileInit = true;
+  const root = document.documentElement;
+  const fs = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (fs) { try { fs.call(root); } catch (_) {} }
+  if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(() => {});
+  requestWakeLock();
+  ensureAudio();
+}
+
+// クライアント座標 → 仮想座標（レターボックス/DPR補正の逆変換）
+function clientToVirtual(cx, cy) {
+  return { x: (cx * DPR - offX) / scale, y: (cy * DPR - offY) / scale };
+}
+
+// タイトル画面のメニュータップ（Canvas上の当たり判定）
+window.addEventListener("pointerdown", (e) => {
+  if (gameState !== "title") return;
+  ensureAudio();
+  const p = clientToVirtual(e.clientX, e.clientY);
+  for (let i = 0; i < menuRects.length; i++) {
+    const r = menuRects[i];
+    if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+      e.preventDefault();
+      menuIndex = i;
+      confirmMenu();
+      return;
+    }
+  }
+  // メニュー以外をタップ → 音声を解禁してタイトルBGMを再生
+  if (!SND.pattern) setBGM("title");
+}, { passive: false });
+
+// DESIGNモードのパレット／操作ボタンのタップ（Canvas上の当たり判定）。
+// 画面下隅のオンスクリーン十字キー/AB は別ハンドラが処理（領域が重ならない）。
+window.addEventListener("pointerdown", (e) => {
+  if (gameState !== "design") return;
+  const p = clientToVirtual(e.clientX, e.clientY);
+  for (const b of paletteRects) {
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+      e.preventDefault(); designBrush = b.type; return;
+    }
+  }
+  for (const b of designBtns) {
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+      e.preventDefault(); b.act(); return;
+    }
+  }
+}, { passive: false });
+
+// リザルト（表彰式）画面のボタンタップ（Canvas上の当たり判定）
+window.addEventListener("pointerdown", (e) => {
+  if (gameState !== "result") return;
+  const p = clientToVirtual(e.clientX, e.clientY);
+  for (const b of resultBtns) {
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+      e.preventDefault(); b.act(); return;
+    }
+  }
+}, { passive: false });
+
+// Wake Lock（スリープ防止）
+let wakeLock = null;
+async function requestWakeLock() {
+  if (!("wakeLock" in navigator) || wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+    wakeLock.addEventListener("release", () => { wakeLock = null; });
+  } catch (_) { wakeLock = null; }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && gameState === "playing") { requestWakeLock(); ensureAudio(); }
+});
+
+// サウンドON/OFFトグル（タップは canvas 判定へ伝播させない）
+const muteBtn = document.getElementById("muteBtn");
+muteBtn.addEventListener("pointerdown", (e) => {
+  e.preventDefault(); e.stopPropagation();
+  ensureAudio();
+  SND.on = !SND.on;
+  // マスタゲインで一括ミュート（ノード稼働は維持しつつ無音化）
+  if (SND.master && SND.ctx) SND.master.gain.setTargetAtTime(SND.on ? 0.16 : 0, SND.ctx.currentTime, 0.02);
+  muteBtn.textContent = SND.on ? "🔊" : "🔇";
+}, { passive: false });
+
+// iOS は Fullscreen / orientation.lock 非対応（タイトルに横向き案内を表示）。
+const isIOS = /iP(hone|od|ad)/.test(navigator.userAgent) ||
+              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+setControls(false); // 起動時はタイトルなので非表示
+
+// ズーム/長押しメニュー抑制
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+</script>
+</body>
+</html>
